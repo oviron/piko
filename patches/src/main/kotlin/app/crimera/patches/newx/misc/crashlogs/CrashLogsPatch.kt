@@ -15,12 +15,9 @@ import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.newx.utils.Constants.EXTENSION_PACKAGE
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
-import app.morphe.util.indexOfFirstInstruction
-import app.morphe.patcher.util.registersUsed
-import com.android.tools.smali.dexlib2.Opcode
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
+import app.morphe.patcher.util.p0Register
 
 private const val CRASH_HANDLER_DESCRIPTOR = "$EXTENSION_PACKAGE/misc/NewXCrashHandler;"
 private const val CRASH_SETTINGS_ACTION_DESCRIPTOR = "$EXTENSION_PACKAGE/settings/NewXCrashSettingsAction;"
@@ -84,21 +81,14 @@ val newXCrashLogsPatch =
         )
 
         execute {
-            newXInitHook.fingerprint.method.apply {
-                val superIndex = indexOfFirstInstruction(Opcode.INVOKE_SUPER)
-                val contextRegister = getInstruction(superIndex).registersUsed[0]
-
-                insertHook(
-                    index = superIndex + 1,
-                    // The old plain insertion left an incoming label on the instruction after the
-                    // hook, so it stays on that instruction.
-                    relocateBranchTargets = false,
-                ) {
-                    invokeStatic(
-                        methodReference("$CRASH_HANDLER_DESCRIPTOR->install(Landroid/content/Context;)V"),
-                        contextRegister,
-                    )
-                }
+            // XApplication.onCreate calls super once per process type, isolated processes first, so
+            // only the method entry covers the main process.
+            val applicationOnCreate = newXInitHook.fingerprint.method
+            applicationOnCreate.insertHook(0, relocateBranchTargets = false) {
+                invokeStatic(
+                    methodReference("$CRASH_HANDLER_DESCRIPTOR->install(Landroid/content/Context;)V"),
+                    applicationOnCreate.p0Register,
+                )
             }
         }
     }
